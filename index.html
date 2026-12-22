@@ -1,0 +1,246 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>AddressGuard Prototype</title>
+<meta name="claude:search" content="AddressGuard prototype: tap Use my location to autofill an address and PIN code, see nearby colleges, schools and temples as highlighted landmarks on a map, let AI choose the best landmark, chat privately between customer and worker, and follow live directions. Demo mode uses sample data when GPS is blocked.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+:root{box-sizing:border-box;--bg:#fff;--fg:#1f2a30;--mut:#5d6b73;--card:#eef3f5;--nav:#145f7f;--ok:#2f8a1f;--bad:#c0392b;--warn:#b7791f;--line:#cfd8dc;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#10181c;--fg:#e6eef1;--mut:#9fb0b8;--card:#19252b;--nav:#5bb6d8;--ok:#6fcf5a;--bad:#ff7b6b;--warn:#e6b450;--line:#2d3d45}}
+:root[data-theme="dark"]{--bg:#10181c;--fg:#e6eef1;--mut:#9fb0b8;--card:#19252b;--nav:#5bb6d8;--ok:#6fcf5a;--bad:#ff7b6b;--warn:#e6b450;--line:#2d3d45}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{max-width:640px;margin:0 auto;padding:14px}h1{font-size:22px;margin:4px 0;color:var(--nav)}h2{font-size:17px;margin:14px 0 6px;color:var(--nav)}
+.sub{color:var(--mut);margin:0 0 10px}nav{display:flex;gap:6px;margin:10px 0}nav button{flex:1}
+button{padding:10px;border:1px solid var(--nav);background:var(--card);color:var(--fg);border-radius:8px;font:inherit;cursor:pointer}
+button.on,button.pri{background:var(--nav);color:var(--bg);font-weight:600}
+input,textarea{width:100%;padding:10px;margin:3px 0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font:inherit}
+label{font-weight:600;font-size:13px}.card{background:var(--card);border-radius:10px;padding:12px;margin:10px 0}
+.row{display:flex;gap:8px}.row>*{flex:1}.hide{display:none}
+#map{width:100%;height:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;touch-action:none}
+.bar{height:12px;background:var(--line);border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;width:0;background:var(--ok);transition:width .3s}
+.chk{margin:2px 0}.ok{color:var(--ok)}.no{color:var(--bad)}.warn{color:var(--warn)}
+.gs{outline:2px dashed var(--warn)}#chat{max-height:200px;overflow:auto;margin:6px 0}.me{color:var(--nav)}
+code{word-break:break-all;display:block;padding:8px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:12px}
+</style></head><body><main>
+<h1>AddressGuard</h1><p class="sub">Complete address, exact door pin, private by design. Prototype. Tap Use my location.</p>
+<div id="banner" class="card hide" style="border:2px solid var(--bad)"><b>EXAMPLE DATA ONLY</b><p class="sub">You are in the Claude preview. It cannot read your real GPS or map, so it shows sample data. Open this app from your own https link on your phone to get your real village, PIN code, district and country.</p></div>
+<nav><button id="t1" class="on">Customer</button><button id="t2">Worker</button><button id="t3">Security</button></nav>
+
+<section id="v1">
+<details id="aiset" class="card"><summary><b>AI setup (your own website only)</b></summary><p class="sub">Paste your Anthropic API key to turn on the built-in AI. It is kept only in this browser tab and is never saved in the file. Use it only on your own phone for the demo and set a spending limit. A real product keeps the key on a server.</p><input id="akey" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="aksave" class="pri" style="width:100%">Turn on AI</button><p id="akmsg" class="sub"></p></details>
+<div class="card"><b>AI address assistant</b>
+<p class="sub">Checks your address against the local map data found near you, then asks for anything missing.</p>
+<div id="chat"></div>
+<div class="row"><input id="cin" placeholder="e.g. my house is the blue gate near the temple" autocomplete="off"><button id="csend" class="pri" style="flex:0 0 80px">Send</button></div></div>
+<div class="card"><b>Detect my place and nearby landmarks</b>
+<p class="sub">Uses your GPS (or your pin) with OpenStreetMap to fill village/town, district, state, country, PIN code and nearby schools, colleges, temples and hospitals. Check each filled box (dashed outline).</p>
+<button id="cauto" class="pri" style="width:100%">Detect place and landmarks</button>
+<p id="cmsg" class="sub"></p><div id="chips"></div>
+<button id="aipick" class="hide" style="width:100%;margin-top:6px">AI: choose the best landmark</button><p id="aiwhy" class="sub"></p></div>
+<div class="card"><label>House / flat number</label><input id="house" autocomplete="off">
+<label>Street / lane</label><input id="street" autocomplete="off">
+<label>Village / town / area</label><input id="area" autocomplete="off">
+<div class="row"><div><label>District</label><input id="dist" autocomplete="off"></div><div><label>State</label><input id="state" autocomplete="off"></div></div>
+<label>Country</label><input id="ctry" autocomplete="off">
+<label>PIN code</label><input id="pinc" inputmode="numeric" maxlength="6" autocomplete="off">
+<label>Landmark (e.g. opposite the temple, blue gate)</label><input id="lm" autocomplete="off"></div>
+<div class="card"><button id="loc" class="pri" style="width:100%">Use my location</button>
+<p id="locmsg" class="sub">Location stays on your device. Then tap the map where your door is.</p>
+<div id="mbar" class="hide"><div class="row"><input id="sq" placeholder="Search any place, area or college" autocomplete="off"><button id="sgo" style="flex:0 0 80px">Search</button></div><div id="sres"></div><div id="mctl" style="display:flex;flex-wrap:wrap;gap:4px;margin:4px 0"></div></div>
+<svg id="map" viewBox="0 0 300 300"></svg><div id="lmap" class="hide" style="height:320px;border-radius:10px;border:1px solid var(--line)"></div>
+<p id="offmsg" class="sub">No pin yet.</p></div>
+<div class="card"><b>Address quality: <span id="sc">0</span>/100</b><div class="bar"><i id="barfill"></i></div><div id="checks"></div></div>
+<button id="save" class="pri" style="width:100%">Save and get private worker code</button>
+<div id="out" class="card hide"><b>Share this code only with the delivery worker</b><code id="code"></code>
+<p class="sub">It opens one encrypted address, works for 24 hours, and has no name or phone number inside.</p>
+<div class="row"><button id="cp">Copy code</button><button id="rev">Revoke now</button></div></div>
+<div id="cchat" class="card hide"></div>
+</section>
+
+<section id="v2" class="hide">
+<div class="card"><label>Delivery code from customer</label><input id="wcode" autocomplete="off"><button id="open" class="pri" style="width:100%">Open address</button><p id="wmsg" class="sub"></p></div>
+<div id="wres" class="card hide"></div>
+</section>
+
+<section id="v3" class="hide">
+<div class="card"><h2>What protects the data</h2>
+<p><b>1. Encryption.</b> Each address is locked with AES-256-GCM using a random key made on the device. The key lives only in the share code, not in storage.</p>
+<p><b>2. Data minimisation.</b> The app never asks for name or phone. The worker cannot see who the customer is.</p>
+<p><b>3. Role separation.</b> The worker sees only the address, landmark, pin offset and notes.</p>
+<p><b>4. Expiry and revoke.</b> Code stops working after 24 hours, or when the customer revokes.</p>
+<p><b>5. Safe display.</b> All text is shown as plain text, never as code.</p>
+<p><b>5c. Live directions.</b> The worker's position stays on the worker's phone. Only the start and end points are sent to the free OSRM routing service to draw the road route.</p>
+<p><b>5b. Private chat.</b> Customer and worker talk inside the app. Chat is encrypted with the same key, and messages with phone numbers are blocked.</p>
+<p><b>6. Map-service privacy.</b> The "Detect" button sends your GPS or pin location to OpenStreetMap servers. The AI assistant sends the form text and nearby map data (not your exact GPS) to our server, which asks Claude. Never put phone numbers or names in the chat. A real product should use its own server so exact locations are not shared with third parties.</p></div>
+<div class="card"><h2>Honest limits</h2>
+<p>No app can promise to be "never hackable". This prototype has no server, so data stays in this browser. A real version needs a server with login, rate limits, audit logs, security testing and a privacy review (India DPDP Act 2023). The address checker uses simple rules, not a trained AI model. Place names and landmarks come from OpenStreetMap, which can be incomplete in villages. Add an AI model later on your own server, using real delivery data (Concept C in Unit III).</p></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+let mem={},ctr=null,pin=null;
+function sget(k){try{return localStorage.getItem(k)}catch(e){return mem[k]||null}}
+function sset(k,v){try{localStorage.setItem(k,v)}catch(e){mem[k]=v}}
+function sdel(k){try{localStorage.removeItem(k)}catch(e){delete mem[k]}}
+['t1','t2','t3'].forEach((t,i)=>$(t).onclick=()=>{[1,2,3].forEach(j=>{$('v'+j).classList.toggle('hide',j!=i+1);$('t'+j).classList.toggle('on',j==i+1)})});
+// map
+function draw(){let s='';for(let i=0;i<=6;i++){const p=i*50;s+=`<line x1="${p}" y1="0" x2="${p}" y2="300" stroke="#8a9ba3" stroke-opacity=".4"/><line x1="0" y1="${p}" x2="300" y2="${p}" stroke="#8a9ba3" stroke-opacity=".4"/>`}
+s+='<circle cx="150" cy="150" r="7" fill="#2a7fd1"/><text x="160" y="146" font-size="11" fill="currentColor">GPS</text><text x="6" y="294" font-size="10" fill="currentColor">Square = about 200 m wide</text>';
+if(pin)s+=`<path d="M${pin.x} ${pin.y} l-8 -20 a9 9 0 1 1 16 0z" fill="#c0392b"/><circle cx="${pin.x}" cy="${pin.y-22}" r="3" fill="#fff"/>`;
+$('map').innerHTML=s}
+$('map').addEventListener('pointerdown',e=>{const r=$('map').getBoundingClientRect();pin={x:(e.clientX-r.left)/r.width*300,y:(e.clientY-r.top)/r.height*300};draw();upd()});
+function off(){if(!pin)return null;const dx=(pin.x-150)/300*200,dy=(150-pin.y)/300*200;return{dx:Math.round(dx),dy:Math.round(dy),d:Math.round(Math.hypot(dx,dy))}}
+$('loc').onclick=()=>{$('locmsg').textContent='Finding you...';if(!navigator.geolocation){fbLoc();return}
+navigator.geolocation.getCurrentPosition(p=>{ctr={lat:p.coords.latitude,lng:p.coords.longitude,acc:Math.round(p.coords.accuracy)};try{if(/Kolkata|Calcutta/.test(Intl.DateTimeFormat().resolvedOptions().timeZone)&&!$('ctry').value)$('ctry').value='India'}catch(e){}$('locmsg').textContent='Location found (accuracy about '+ctr.acc+' m). Now tap the map at your door.';upd();goTo(ctr.lat,ctr.lng,ctr.acc)},
+()=>fbLoc(),{enableHighAccuracy:true,timeout:10000})};
+// checker
+function check(){const h=$('house').value.trim(),st=$('street').value.trim(),ar=$('area').value.trim(),pc=$('pinc').value.trim(),lm=$('lm').value.trim();const o=off();
+return[[/\d/.test(h),'House number added',20,'Add a house or flat number (with a digit)'],
+[st.length>=3,'Street or lane added',15,'Add the street or lane name'],
+[ar.length>=3,'Area added',10,'Add your area or town'],
+[/^[1-9]\d{5}$/.test(pc),'Valid 6-digit PIN code',10,'PIN code should be 6 digits'],
+[lm.length>=4&&lm.toLowerCase()!==st.toLowerCase(),'Landmark added',20,'Add a landmark: a shop, temple, gate colour'],
+[!!pin,'Pin dropped at the door',15,'Tap the map where your door is'],
+[!!(ctr&&ctr.lat!==null),'Location detected',10,'Tap "Use my location"']]}
+function upd(){const c=check();let t=0;$('checks').innerHTML='';c.forEach(x=>{if(x[0])t+=x[2];const d=document.createElement('div');d.className='chk '+(x[0]?'ok':'no');d.textContent=(x[0]?'\u2713 ':'\u2717 ')+(x[0]?x[1]:x[3]);$('checks').appendChild(d)});
+if(ctr&&ctr.lat!==null&&ctr.acc>50){const d=document.createElement('div');d.className='chk warn';d.textContent='! GPS accuracy is about '+ctr.acc+' m. Your pin matters more than GPS, so place it carefully.';$('checks').appendChild(d)}
+$('sc').textContent=t;$('barfill').style.width=t+'%';$('barfill').style.background=t>=80?'var(--ok)':t>=50?'var(--warn)':'var(--bad)';
+const o=off();$('offmsg').textContent=o?`Pin is ${o.d} m from your GPS point.`:'No pin yet.';return t}
+['house','street','area','dist','state','ctry','pinc','lm'].forEach(i=>$(i).addEventListener('input',()=>{$(i).classList.remove('gs');upd()}));
+// crypto
+const b64=u=>btoa(String.fromCharCode(...u)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=/g,'');
+const unb=s=>Uint8Array.from(atob(s.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+async function enc(obj,key){const iv=crypto.getRandomValues(new Uint8Array(12));const ct=await crypto.subtle.encrypt({name:'AES-GCM',iv},key,new TextEncoder().encode(JSON.stringify(obj)));return JSON.stringify({iv:b64(iv),ct:b64(new Uint8Array(ct))})}
+async function dec(rec,key){const r=JSON.parse(rec);const pt=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb(r.iv)},key,unb(r.ct));return JSON.parse(new TextDecoder().decode(pt))}
+const ik=raw=>crypto.subtle.importKey('raw',unb(raw),'AES-GCM',true,['encrypt','decrypt']);
+let cur=null;
+$('save').onclick=async()=>{const t=upd();if(t<50){alert('Please complete more of the address first (score 50 or more).');return}
+if(!crypto||!crypto.subtle){alert('Encryption is not available in this browser.');return}
+const key=await crypto.subtle.generateKey({name:'AES-GCM',length:256},true,['encrypt','decrypt']);const raw=b64(new Uint8Array(await crypto.subtle.exportKey('raw',key)));
+const id=b64(crypto.getRandomValues(new Uint8Array(6)));const o=off();
+const data={exp:Date.now()+864e5,addr:{house:$('house').value.trim(),street:$('street').value.trim(),area:$('area').value.trim(),dist:$('dist').value.trim(),state:$('state').value.trim(),ctry:$('ctry').value.trim(),pin:$('pinc').value.trim(),lm:$('lm').value.trim()},off:o,ll:pinLL(),lms:CL.slice(0,5),score:t,notes:[]};
+sset('ag:'+id,await enc(data,key));cur=id;$('code').textContent=id+'.'+raw;$('out').classList.remove('hide');$('cchat').classList.remove('hide');chatUI($('cchat'),id,raw,'c')};
+$('cp').onclick=()=>{try{navigator.clipboard.writeText($('code').textContent);$('cp').textContent='Copied'}catch(e){$('cp').textContent='Select and copy manually'}};
+$('rev').onclick=()=>{if(cur){sdel('ag:'+cur);$('code').textContent='Revoked. The code no longer works.'}};
+// worker
+function T(tag,txt,cls){const e=document.createElement(tag);e.textContent=txt;if(cls)e.className=cls;return e}
+$('open').onclick=async()=>{const w=$('wmsg');w.textContent='';$('wres').classList.add('hide');const [id,raw]=$('wcode').value.trim().split('.');
+try{const rec=sget('ag:'+id);if(!rec||!raw){w.textContent='Code not found, revoked, or from another device (this prototype stores data per browser).';return}
+const key=await ik(raw);const d=await dec(rec,key);if(Date.now()>d.exp){sdel('ag:'+id);w.textContent='This code has expired.';return}
+const r=$('wres');r.innerHTML='';r.classList.remove('hide');
+r.append(T('h2','Delivery address'),T('div',[d.addr.house,d.addr.street,d.addr.area,d.addr.dist,d.addr.state,d.addr.pin,d.addr.ctry].filter(Boolean).join(', ')),T('p','Landmark: '+d.addr.lm));
+if(d.off)r.append(T('p',d.off.d<=3?'Pin: at the GPS point.':`Door pin: about ${d.off.d} m from the GPS point (${Math.abs(d.off.dy)} m ${d.off.dy>=0?'north':'south'}, ${Math.abs(d.off.dx)} m ${d.off.dx>=0?'east':'west'}).`));
+r.append(T('p','Address quality: '+d.score+'/100','sub'),T('h2','Notes from earlier workers'));
+if(!d.notes.length)r.append(T('p','No notes yet.','sub'));d.notes.forEach(n=>r.append(T('div','\u2022 '+n)));
+const ta=document.createElement('textarea');ta.maxLength=140;ta.placeholder='Add a short note for the next worker (no names or phone numbers)';const b=T('button','Save note','pri');
+b.onclick=async()=>{const v=ta.value.trim();if(!v)return;d.notes.push(v);sset('ag:'+id,await enc(d,key));ta.value='';$('open').click()};if(d.lms&&d.lms.length)r.append(T('p','Nearby landmarks: '+d.lms.map(x=>x.n+' ('+x.d+' m)').join(', ')));navUI(r,d);r.append(ta,b);const cb=document.createElement('div');cb.className='card';r.append(cb);chatUI(cb,id,raw,'w')}
+catch(e){w.textContent='Could not open. Check the code.'}};
+let CA={},CL=[];
+const IN_CLAUDE=!!window.claude;
+function demo(){ctr={lat:16.54,lng:81.52,acc:15};$('locmsg').textContent='DEMO MODE: GPS and maps are blocked in this preview, so sample data is used. On a real https site this is live GPS.';upd();$('cauto').click()}
+function demoFill(){setf('house','12-3');setf('street','Sample Street (demo)');setf('area','Sample Town');setf('dist','Sample District');setf('state','Sample State');setf('pinc','123456');setf('ctry','Sample Country');upd();$('cmsg').textContent='DEMO: sample data, not from a real map. Confirm each dashed box.'}
+function demoLm(){$('chips').innerHTML='';CL=[{n:'Sample School (demo)',t:'school',d:120,la:16.5412,lo:81.519},{n:'Sample Temple (demo)',t:'place of worship',d:210,la:16.5395,lo:81.5225},{n:'Sample College (demo)',t:'college',d:340,la:16.5428,lo:81.5232}];CL.forEach(x=>{const b=T('button',x.n+' ('+x.t+', '+x.d+' m)');b.style.margin='3px';b.onclick=()=>{$('lm').value='Near '+x.n;upd()};$('chips').append(b)});if(!$('lm').value.trim()){$('lm').value='Near '+CL[0].n;$('lm').classList.add('gs');upd()}}
+function fbLoc(){if(IN_CLAUDE){demo();return}$('locmsg').textContent='Location blocked or unavailable. Allow location for this site in your browser settings, or tap the map to place your pin.';ctr={lat:null};upd()}
+function fbFill(){if(IN_CLAUDE)demoFill();else $('cmsg').textContent='Could not reach the place service. Fill the boxes by hand.'}
+function fbLm(){if(IN_CLAUDE)demoLm();else $('chips').append(T('p','Could not load nearby landmarks.','sub'))}
+// Place and landmark detection (OpenStreetMap)
+const LF=window.L;let lmap=null,doorMk=null,lmLayer=null,gpsMk=null,accC=null,streetL=null,satL=null,filt='all';
+const EMO={school:'\u{1F3EB}',college:'\u{1F393}',university:'\u{1F393}','place of worship':'\u{1F6D5}',hospital:'\u{1F3E5}',clinic:'\u{1F3E5}',bank:'\u{1F3E6}',pharmacy:'\u{1F48A}','bus station':'\u{1F68C}',restaurant:'\u{1F37D}',cafe:'\u2615',fuel:'\u26FD',marketplace:'\u{1F6D2}',police:'\u{1F46E}'};
+const GRP={education:['school','college','university'],worship:['place of worship'],health:['hospital','clinic','pharmacy'],shops:['bank','marketplace','restaurant','cafe','fuel']};
+function initMap(){if(!LF||lmap||IN_CLAUDE)return;$('map').classList.add('hide');$('lmap').classList.remove('hide');$('mbar').classList.remove('hide');
+const has=ctr&&ctr.lat!=null;lmap=LF.map('lmap').setView(has?[ctr.lat,ctr.lng]:[20.6,78.9],has?17:5);
+streetL=LF.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap contributors'}).addTo(lmap);
+satL=LF.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri'});
+LF.control.scale().addTo(lmap);lmLayer=LF.layerGroup().addTo(lmap);
+lmap.on('click',e=>{if(!ctr||ctr.lat==null){goTo(e.latlng.lat,e.latlng.lng,0);return}const k=111320*Math.cos(ctr.lat*Math.PI/180);pin={x:150+(e.latlng.lng-ctr.lng)*k*1.5,y:150-(e.latlng.lat-ctr.lat)*111320*1.5};if(doorMk)doorMk.setLatLng(e.latlng);else doorMk=LF.marker(e.latlng).addTo(lmap).bindTooltip('Door pin');upd()})}
+function goTo(lat,lng,acc){ctr={lat:lat,lng:lng,acc:acc||0};pin=null;CL=[];document.querySelectorAll('.gs').forEach(i=>{i.value='';i.classList.remove('gs')});
+initMap();if(lmap){if(doorMk){lmap.removeLayer(doorMk);doorMk=null}lmLayer.clearLayers();lmap.setView([lat,lng],17);if(gpsMk)lmap.removeLayer(gpsMk);if(accC)lmap.removeLayer(accC);accC=acc?LF.circle([lat,lng],{radius:acc,color:'#2a7fd1',weight:1,fillOpacity:.1}).addTo(lmap):null;gpsMk=LF.circleMarker([lat,lng],{radius:8,color:'#fff',weight:2,fillColor:'#2a7fd1',fillOpacity:1}).addTo(lmap).bindTooltip(acc?'You (GPS)':'Selected place')}
+$('locmsg').textContent='Location set. Finding landmarks...';upd();$('cauto').click()}
+function showLm(){if(!lmap)return;lmLayer.clearLayers();CL.forEach(x=>{if(!x.la)return;if(filt!=='all'&&!(GRP[filt]||[]).includes(x.t))return;const el=document.createElement('span');el.textContent=x.n;
+const pop=document.createElement('div');pop.append(T('b',x.n),T('div',x.t+', '+x.d+' m away'));const ub=T('button','Use as landmark','pri');ub.style.marginTop='6px';ub.onclick=()=>{$('lm').value='Near '+x.n;$('lm').classList.remove('gs');upd();lmap.closePopup()};pop.append(ub);
+LF.marker([x.la,x.lo],{icon:LF.divIcon({html:'<div style="font-size:24px;line-height:24px">'+(EMO[x.t]||'\u{1F4CD}')+'</div>',className:'',iconSize:[24,24]})}).addTo(lmLayer).bindTooltip(el,{permanent:true,direction:'right',offset:[10,0]}).bindPopup(pop)})}
+function mbtn(txt,fn){const b=T('button',txt);b.style.cssText='padding:6px 10px;font-size:13px';b.onclick=fn;$('mctl').append(b)}
+mbtn('Street',()=>{if(lmap){lmap.removeLayer(satL);streetL.addTo(lmap)}});mbtn('Satellite',()=>{if(lmap){lmap.removeLayer(streetL);satL.addTo(lmap)}});
+mbtn('\u{1F4CD} My location',()=>$('loc').click());[['All','all'],['Education','education'],['Worship','worship'],['Health','health'],['Shops & food','shops']].forEach(a=>mbtn(a[0],()=>{filt=a[1];showLm()}));
+$('sgo').onclick=async()=>{const q=$('sq').value.trim();if(!q)return;const o=$('sres');o.innerHTML='';o.append(T('p','Searching...','sub'));
+try{const j=await(await fetch('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q='+encodeURIComponent(q))).json();o.innerHTML='';if(!j.length)o.append(T('p','No place found.','sub'));
+j.forEach(x=>{const b=T('button',x.display_name.slice(0,90));b.style.cssText='display:block;width:100%;text-align:left;margin:2px 0;font-size:13px';b.onclick=()=>{o.innerHTML='';goTo(+x.lat,+x.lon,0)};o.append(b)})}catch(e){o.innerHTML='';o.append(T('p','Search is not available here.','sub'))}};
+$('sq').addEventListener('keydown',e=>{if(e.key==='Enter')$('sgo').click()});
+function hav(a,b,c,d){const r=6371000,q=x=>x*Math.PI/180,dl=q(c-a),dn=q(d-b),h=Math.sin(dl/2)**2+Math.cos(q(a))*Math.cos(q(c))*Math.sin(dn/2)**2;return 2*r*Math.asin(Math.sqrt(h))}
+function setf(k,v){if(v&&!$(k).value.trim()){$(k).value=String(v).slice(0,120);$(k).classList.add('gs')}}
+$('cauto').onclick=async()=>{const m=$('cmsg');if(!ctr||ctr.lat==null){m.textContent='Tap "Use my location" first (needs https).';return}
+const o=off();let lat=ctr.lat,lng=ctr.lng;if(o){lat+=o.dy/111320;lng+=o.dx/(111320*Math.cos(ctr.lat*Math.PI/180))}
+m.textContent='Looking up your area...';$('chips').innerHTML='';
+try{const r=await fetch('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&addressdetails=1&lat='+lat+'&lon='+lng);const j=await r.json(),a=j.address||{};CA=a;
+setf('house',a.house_number);setf('street',a.road||a.pedestrian||a.residential);setf('area',a.village||a.town||a.suburb||a.neighbourhood||a.city);setf('dist',a.state_district||a.county);setf('state',a.state);setf('pinc',(a.postcode||'').replace(/\s/g,''));setf('ctry',a.country);upd();m.textContent='Place filled. Please confirm each dashed box.'}catch(e){fbFill()}
+try{const q='[out:json][timeout:15];nwr(around:800,'+lat+','+lng+')[name][amenity~"school|college|university|hospital|place_of_worship|bank|pharmacy|bus_station|clinic|restaurant|cafe|fuel|marketplace|police"];out center 80;';
+const r=await fetch('https://overpass-api.de/api/interpreter?data='+encodeURIComponent(q));const j=await r.json();const seen={};
+const L=(j.elements||[]).map(e=>{const la=e.lat||(e.center&&e.center.lat),lo=e.lon||(e.center&&e.center.lon);return{n:e.tags.name,t:e.tags.amenity.replace(/_/g,' '),d:Math.round(hav(lat,lng,la,lo)),la:la,lo:lo}}).filter(x=>x.n&&!seen[x.n]&&(seen[x.n]=1)).sort((x,y)=>x.d-y.d).slice(0,12);CL=L;showLm();if(L.length&&!$('lm').value.trim()){$('lm').value='Near '+L[0].n+' ('+L[0].t+')';$('lm').classList.add('gs');upd()}
+if(!L.length)$('chips').append(T('p','No named landmarks found within 800 m. Type one yourself.','sub'));
+L.forEach(x=>{const b=T('button',x.n+' ('+x.t+', '+x.d+' m)');b.style.margin='3px';b.onclick=()=>{$('lm').value=(x.t.includes('school')||x.t.includes('college')||x.t.includes('university')?'Near ':'Near ')+x.n;$('lm').classList.remove('gs');upd()};$('chips').append(b)})}catch(e){fbLm()}if(aiReady()){await $('aipick').onclick();ask('')}};
+// AI assistant (calls our own server function)
+const FL=['house','street','area','dist','state','ctry','pinc','lm'];let hist=[],busy=false;
+function say(w,x){const d=T('div',(w?'You: ':'AI: ')+x,w?'chk me':'chk');$('chat').append(d);$('chat').scrollTop=1e9}
+async function ask(text){if(busy)return;busy=true;if(text){say(1,text);hist.push('Customer: '+text)}
+const form={};FL.forEach(k=>form[k]=$(k).value.trim());
+const lm=CL.map(x=>x.n+' ('+x.t+', '+x.d+' m)').join('; ')||'none found';
+const prompt='You are the address assistant inside a delivery-address app, used mostly in India. Help the customer give a complete, correct address.\nCurrent form: '+JSON.stringify(form)+'\nMap data near the customer (OpenStreetMap): '+JSON.stringify({road:CA.road,area:CA.village||CA.town||CA.suburb||CA.city,district:CA.state_district||CA.county,state:CA.state,postcode:CA.postcode})+'\nNamed places within 600 m: '+lm+'\nConversation:\n'+hist.slice(-8).join('\n')+'\nRules: Never invent a house number, street, PIN code or landmark. Use only what the customer wrote or the map data above. Point out if the form and map data disagree. Reply in the customer\'s language, max 2 short sentences, and ask for ONE missing thing.\nReturn ONLY JSON: {"reply":"...","fill":{"house":"","street":"","area":"","dist":"","state":"","ctry":"","pinc":"","lm":""}}';
+try{const o=await llmJ(prompt);const f=o.fill||{};
+FL.forEach(k=>{const v=typeof f[k]==='string'?f[k].trim().slice(0,120):'';if(v&&v!==form[k]){$(k).value=v;$(k).classList.add('gs')}});
+const a=String(o.reply||'Please check the form.');hist.push('Assistant: '+a);say(0,a);upd()}catch(e){say(0,'The AI is not available right now. You can fill the form by hand.')}
+busy=false}
+$('csend').onclick=()=>{const v=$('cin').value.trim();if(v){$('cin').value='';ask(v)}};
+$('cin').addEventListener('keydown',e=>{if(e.key==='Enter')$('csend').click()});
+say(0,'Hi! Tap "Use my location" and I will check the map and help you complete your address.');
+const AIURL='/.netlify/functions/chat';
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+function pinLL(){if(!ctr||ctr.lat==null)return null;const o=off();if(!o)return{lat:ctr.lat,lng:ctr.lng};return{lat:ctr.lat+o.dy/111320,lng:ctr.lng+o.dx/(111320*Math.cos(ctr.lat*Math.PI/180))}}
+function navUI(r,d){if(!d.ll)return;const c=document.createElement('div');c.className='card';
+const btn=T('button','Start live directions','pri');btn.style.width='100%';const st=T('p','Tap start and allow location when asked.','sub');
+const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 300 300');svg.style.cssText='width:100%;border:1px solid var(--line);border-radius:10px';
+const steps=document.createElement('div'),ai=T('p','','sub');c.append(T('b','Live directions to the door pin'),btn,st,svg,steps,ai);
+let wid=null,tm=null,me=null,route=null,lastT=0,busy=false,txt=[];const P=d.ll,L=d.lms||[];
+{const b=T('button','AI: tell me how to reach');b.style.cssText='width:100%;margin-top:6px';b.onclick=async()=>{ai.textContent='Thinking...';try{const pr='Write 2 short, friendly sentences telling a delivery worker in India how to reach this house. Use only these facts. Landmark chosen by customer: '+(d.addr.lm||'none')+'. Nearby places: '+L.map(x=>x.n+' '+x.d+' m').join('; ')+'. Route steps: '+(txt.join('; ')||'not loaded yet')+'. Do not invent anything. Return ONLY JSON: {"text":"the two sentences"}';const j=await llmJ(pr);ai.textContent=String(j.text||'').slice(0,400)}catch(e){ai.textContent='AI not available right now.'}};c.append(b)}
+r.append(c);
+function paint(){const pts=[[P.lat,P.lng]].concat(me?[[me.lat,me.lng]]:[],route?route.map(q=>[q[1],q[0]]):[],L.filter(x=>x.la).map(x=>[x.la,x.lo]));
+const la0=pts.reduce((a,q)=>a+q[0],0)/pts.length,k=Math.cos(la0*Math.PI/180),xs=pts.map(q=>q[1]*k),ys=pts.map(q=>q[0]);
+const mx=Math.min(...xs),my=Math.min(...ys),sc=260/Math.max(Math.max(...xs)-mx,Math.max(...ys)-my,1e-5);const X=g=>(20+(g*k-mx)*sc).toFixed(1),Y=a=>(280-(a-my)*sc).toFixed(1);let s='';
+if(route)s+='<polyline fill="none" stroke="#2a7fd1" stroke-width="4" points="'+route.map(q=>X(q[0])+','+Y(q[1])).join(' ')+'"/>';
+L.forEach(x=>{if(x.la)s+='<circle cx="'+X(x.lo)+'" cy="'+Y(x.la)+'" r="4" fill="#b7791f"/><text x="'+(+X(x.lo)+6)+'" y="'+(+Y(x.la)+3)+'" font-size="9" fill="currentColor">'+esc(x.n.slice(0,22))+'</text>'});
+s+='<circle cx="'+X(P.lng)+'" cy="'+Y(P.lat)+'" r="7" fill="#c0392b"/><text x="'+(+X(P.lng)+9)+'" y="'+(+Y(P.lat)+4)+'" font-size="10" font-weight="bold" fill="currentColor">Door</text>';
+if(me)s+='<circle cx="'+X(me.lng)+'" cy="'+Y(me.lat)+'" r="6" fill="#2a7fd1" stroke="#fff" stroke-width="2"/><text x="'+(+X(me.lng)+9)+'" y="'+(+Y(me.lat)+4)+'" font-size="10" fill="currentColor">You</text>';svg.innerHTML=s}
+async function getRoute(){if(busy||!me)return;busy=true;try{const j=await(await fetch('https://router.project-osrm.org/route/v1/driving/'+me.lng+','+me.lat+';'+P.lng+','+P.lat+'?overview=full&geometries=geojson&steps=true')).json();const rt=j.routes[0];route=rt.geometry.coordinates;steps.innerHTML='';txt=[];
+rt.legs[0].steps.forEach(q=>{const m=q.maneuver||{},t=[(m.modifier||m.type||'continue'),q.name?'on '+q.name:'','for '+Math.round(q.distance)+' m'].filter(Boolean).join(' ');txt.push(t);steps.append(T('div',t,'chk'))})}
+catch(e){route=[[me.lng,me.lat],[P.lng,P.lat]];steps.innerHTML='';steps.append(T('div','Road route not available here. Straight line to the door pin shown (not real roads).','chk warn'))}busy=false;paint()}
+function pos(la,lo){me={lat:la,lng:lo};const m=Math.round(hav(la,lo,P.lat,P.lng));if(m<25){st.textContent='You have arrived. Check the landmark and gate.';paint();return}
+st.textContent='About '+m+' m to the door.';paint();if(Date.now()-lastT>10000){lastT=Date.now();getRoute()}}
+function stop(){if(wid!==null&&navigator.geolocation)navigator.geolocation.clearWatch(wid);clearInterval(tm);wid=null;tm=null;btn.textContent='Start live directions'}
+function toDemo(){if(!IN_CLAUDE){st.textContent='Location blocked. Allow location to see live directions.';stop();return}if(wid!==null)navigator.geolocation.clearWatch(wid);wid=null;let la=P.lat+0.0025,lo=P.lng-0.002;st.textContent='DEMO MODE: GPS is blocked here, so a sample worker position walks to the door.';pos(la,lo);tm=setInterval(()=>{la+=(P.lat-la)*0.1;lo+=(P.lng-lo)*0.1;if(hav(la,lo,P.lat,P.lng)<25){clearInterval(tm)}pos(la,lo)},1000)}
+btn.onclick=()=>{if(wid!==null||tm){stop();st.textContent='Stopped.';return}btn.textContent='Stop';st.textContent='Finding you...';
+if(!navigator.geolocation){toDemo();return}wid=navigator.geolocation.watchPosition(p=>pos(p.coords.latitude,p.coords.longitude),()=>toDemo(),{enableHighAccuracy:true,maximumAge:3000,timeout:15000})}}
+let smp=null;
+(async()=>{try{if(window.claude)smp=await claude.use('sample');else smp='url'}catch(e){}if(smp)$('aipick').classList.remove('hide')})();
+async function llmJ(p){let txt;if(smp==='url'){let k='';try{k=sessionStorage.getItem('agk')||''}catch(e){}
+if(k){const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':k,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-sonnet-5-5',max_tokens:500,messages:[{role:'user',content:p}]})});if(!r.ok)throw 0;const j=await r.json();txt=(j.content||[]).map(c=>c.text||'').join('')}
+else{const r=await fetch(AIURL,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt:p})});if(!r.ok)throw 0;txt=(await r.json()).text}
+return JSON.parse(String(txt).replace(/```json|```/g,'').trim())}return await smp.json(p,{cache:false})}
+function aiReady(){if(IN_CLAUDE)return !!smp;try{return !!sessionStorage.getItem('agk')}catch(e){return false}}
+$('aipick').onclick=async()=>{const w=$('aiwhy');if(!CL.length){w.textContent='Tap "Detect place and landmarks" first.';return}w.textContent='AI is studying the map data...';
+try{const p='You help delivery workers in India find a house. Below are named places found near the customer on the map. Choose the best 1 or 2 landmarks a stranger could spot easily: prefer large, well-known, visible places (temple, school, college, hospital, bus station) that are close, over small shops, banks or pharmacies. Choose ONLY names from this list, exactly as written. Places: '+JSON.stringify(CL.map(x=>({name:x.n,type:x.t,metres:x.d})))+'\nReturn ONLY JSON: {"pick":["exact name"],"why":"one short sentence"}';
+const o=await llmJ(p);const names=(Array.isArray(o.pick)?o.pick:[]).filter(n=>CL.some(x=>x.n===n)).slice(0,2);if(!names.length)throw 0;
+$('lm').value='Near '+names.join(' and ');$('lm').classList.add('gs');upd();w.textContent='AI: '+String(o.why||'').slice(0,200)}catch(e){w.textContent='AI could not choose. Tap a landmark button yourself.'}};
+let ct={};
+function chatUI(box,id,raw,role){box.innerHTML='';clearInterval(ct[role]);let key;
+const log=document.createElement('div');log.style.cssText='max-height:220px;overflow:auto;margin:6px 0';
+const inp=document.createElement('input');inp.maxLength=200;inp.placeholder='Message (no phone numbers)';
+const send=T('button','Send','pri'),quick=document.createElement('div');
+async function load(){try{const rec=sget('ag:'+id);if(!rec||!key)return;const d=await dec(rec,key);if(Date.now()>d.exp)return;log.innerHTML='';(d.chat||[]).forEach(m=>log.append(T('div',(m.r===role?'You':m.r==='c'?'Customer':'Worker')+': '+m.t,m.r===role?'chk me':'chk')));log.scrollTop=1e9}catch(e){}}
+async function post(t){t=String(t).trim().slice(0,200);if(!t||!key)return;if(/\d{8,}/.test(t.replace(/[\s-]/g,''))){alert('Phone numbers are blocked to protect privacy. Use this chat instead.');return}
+try{const rec=sget('ag:'+id);const d=await dec(rec,key);(d.chat=d.chat||[]).push({r:role,t:t,ts:Date.now()});sset('ag:'+id,await enc(d,key));inp.value='';load()}catch(e){}}
+(role==='w'?['I am near','Which gate?','I cannot find the house']:['Please come to the gate','Wait 5 minutes','Where exactly are you?']).forEach(q=>{const b=T('button',q);b.style.margin='2px';b.onclick=()=>post(q);quick.append(b)});
+send.onclick=()=>post(inp.value);inp.addEventListener('keydown',e=>{if(e.key==='Enter')post(inp.value)});
+box.append(T('b','Private chat (no phone numbers shared)'),log,quick,inp,send);
+ik(raw).then(k=>{key=k;load()});ct[role]=setInterval(load,2000)}
+if(IN_CLAUDE){$('aiset').classList.add('hide');$('banner').classList.remove('hide')}
+$('aksave').onclick=()=>{const k=$('akey').value.trim();if(!/^sk-ant-/.test(k)){$('akmsg').textContent='That does not look like an Anthropic key.';return}try{sessionStorage.setItem('agk',k)}catch(e){}$('akey').value='';$('akmsg').textContent='AI is on. Tap "Use my location" and the AI will fill and check the address.';$('aipick').classList.remove('hide')};
+initMap();draw();upd();
+</script></body></html>
